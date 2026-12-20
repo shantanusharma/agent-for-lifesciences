@@ -130,6 +130,31 @@ class TestStillBlocked:
         assert result["success"] is False
         assert "not allowed" in result["error"]
 
+    @pytest.mark.parametrize("name", [
+        "__builtins__",     # real builtins dict of an allowed module -> __import__
+        "__traceback__",    # exception.__traceback__ -> tb_frame.f_back.f_globals
+        "__loader__",       # module loader -> load_module
+        "__spec__",         # ModuleSpec -> loader / origin
+        "__init__",         # bound method -> __globals__
+        "__getattribute__",
+    ])
+    def test_getattr_denylist_gaps_are_closed(self, name):
+        # Regression: _guarded_getattr was a denylist that missed these names, so
+        # getattr(json, "__builtins__")["__import__"]("os") gave arbitrary code
+        # execution on the default "restricted" backend. The guard is now an
+        # allowlist (READABLE_DUNDERS), so every "_" name off that list is refused.
+        result = run(f"import json\nresult = getattr(json, {name!r})")
+        assert result["success"] is False, f"{name} must be blocked"
+        assert "not allowed" in result["error"]
+
+    def test_getattr_builtins_import_escape_is_blocked(self):
+        result = run(
+            "import json\n"
+            "b = getattr(json, '__builtins__')\n"
+            "result = b['__import__']('os').getcwd()"
+        )
+        assert result["success"] is False
+
     def test_private_names_and_attributes_stay_private(self):
         assert run("_x = 1")["success"] is False
         result = run("result = aevom._session_token")
