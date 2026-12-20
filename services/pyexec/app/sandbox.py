@@ -672,26 +672,21 @@ def _guarded_getattr(obj, name, default=_MISSING):
                 )
             )
 
-    FORBIDDEN_ATTRS = {
-        "__class__",
-        "__bases__",
-        "__subclasses__",
-        "__mro__",
-        "__globals__",
-        "__code__",
-        "__closure__",
-        "__func__",
-        "__self__",
-        "__dict__",
-        "__delattr__",
-        "__reduce__",
-        "__reduce_ex__",
-        "__getattribute__",
-        "__setattr__",
-    }
-    
-    if name.startswith("_") and name in FORBIDDEN_ATTRS:
-        raise SandboxError(f"Access to '{name}' is not allowed")
+    # Allowlist, identical to the compile-time visit_Attribute guard: refuse any
+    # attribute starting with "_" unless it is a documentation dunder in
+    # READABLE_DUNDERS. This MUST be an allowlist, not a denylist. getattr() with
+    # a computed name is the one path that reaches a "_" attribute the
+    # compile-time guard never sees, and a denylist of "known dangerous" names
+    # silently let through every name not on it -- including __builtins__,
+    # __traceback__, __loader__ and __spec__, each of which hands back the real
+    # builtins dict or module globals and so re-opens __import__ (a full sandbox
+    # escape). Private single-underscore names (e.g. aevom._session_token) are
+    # refused here too, matching the compile-time rule.
+    if name.startswith("_") and name != "_" and name not in READABLE_DUNDERS:
+        raise SandboxError(
+            f"Access to '{name}' is not allowed in the sandbox: names starting "
+            f"with '_' are private. Readable: {', '.join(sorted(READABLE_DUNDERS))}."
+        )
     
     if (
         name in _MDTRAJ_LOADERS
